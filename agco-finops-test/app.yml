@@ -1,0 +1,6 @@
+command: ["python", "app.py"]
+
+env:
+  # Granted by the bundle (resources.apps.agco_portal.resources -> sql-warehouse).
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse

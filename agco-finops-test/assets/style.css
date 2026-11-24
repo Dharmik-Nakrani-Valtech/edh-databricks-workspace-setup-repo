@@ -1,0 +1,13 @@
+body {
+    margin: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    background-color: #D8E1EB;
+}
+
+a {
+    transition: 0.2s;
+}
+
+a:hover {
+    transform: scale(1.02);
+}

@@ -1,0 +1,40 @@
+name: Validate agco-finops-test bundle
+
+# Validation only. This workflow never deploys or runs anything in Databricks.
+#
+# Place this file at the REPO ROOT: .github/workflows/  (GitHub ignores workflows in subfolders).
+# The project itself lives in the agco-finops-test/ folder of the repo.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["agco-finops-test/**", ".github/workflows/deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["agco-finops-test/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    environment: dev
+    defaults:
+      run:
+        working-directory: agco-finops-test
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python files
+        run: python -m compileall -q app.py pages
+      - uses: databricks/setup-cli@v1.27.0
+      - name: Validate bundle (dev)
+        run: databricks bundle validate -t dev

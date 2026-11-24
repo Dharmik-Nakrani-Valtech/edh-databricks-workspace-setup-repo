@@ -1,0 +1,53 @@
+# Databricks Asset Bundle for the AGCO portal (Home, FinOps, Attribution, Health CheckUP).
+#
+# Auth is NOT stored here. The workspace host and service principal credentials come from
+# environment variables (set as GitHub environment variables/secrets in CI):
+#   DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET
+#
+# Local use (after `databricks auth login`):
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev
+#   databricks bundle run agco_portal -t dev      # (re)starts the app with the new code
+
+bundle:
+  name: agco-finops-test
+
+variables:
+  app_name:
+    description: Databricks App name (lowercase letters, digits, hyphens)
+  warehouse_id:
+    description: SQL warehouse the app is allowed to use
+
+sync:
+  exclude:
+    - "**/__pycache__/**"
+    - .github/**
+    - "*.md"
+
+resources:
+  apps:
+    agco_portal:
+      name: ${var.app_name}
+      description: AGCO portal - Home, FinOps, Attribution and Health CheckUP
+      source_code_path: .
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+
+targets:
+  dev:
+    default: true
+    variables:
+      app_name: agco-finops-test
+      warehouse_id: "69f14dc8468ed9ef"   # confirmed
+
+  prod:
+    mode: production
+    variables:
+      app_name: agco-portal
+      warehouse_id: "69f14dc8468ed9ef"   # TODO: confirm the prod warehouse ID
+    # In production mode the deploy must run as a service principal; set it once known:
+    # run_as:
+    #   service_principal_name: "<application-id>"
