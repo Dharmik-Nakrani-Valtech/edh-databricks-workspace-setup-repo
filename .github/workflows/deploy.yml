@@ -7,10 +7,10 @@ name: Validate agco-finops-test bundle
 
 on:
   pull_request:
-    branches: [main]
+    branches: [test]
     paths: ["agco-finops-test/**", ".github/workflows/deploy.yml"]
   push:
-    branches: [main]
+    branches: [test]
     paths: ["agco-finops-test/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    environment: dev
+    environment: test
     defaults:
       run:
         working-directory: agco-finops-test
@@ -36,5 +36,5 @@ jobs:
       - name: Compile Python files
         run: python -m compileall -q app.py pages
       - uses: databricks/setup-cli@v1.27.0
-      - name: Validate bundle (dev)
-        run: databricks bundle validate -t dev
+      - name: Validate bundle (test)
+        run: databricks bundle validate -t test

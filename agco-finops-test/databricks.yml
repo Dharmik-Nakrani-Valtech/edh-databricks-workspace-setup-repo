@@ -5,9 +5,9 @@
 #   DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET
 #
 # Local use (after `databricks auth login`):
-#   databricks bundle validate -t dev
-#   databricks bundle deploy   -t dev
-#   databricks bundle run agco_portal -t dev      # (re)starts the app with the new code
+#   databricks bundle validate -t test
+#   databricks bundle deploy   -t test
+#   databricks bundle run agco_portal -t test     # (re)starts the app with the new code
 
 bundle:
   name: agco-finops-test
@@ -37,17 +37,9 @@ resources:
             permission: CAN_USE
 
 targets:
-  dev:
+  # Only the test environment is used.
+  test:
     default: true
     variables:
       app_name: agco-finops-test
       warehouse_id: "69f14dc8468ed9ef"   # confirmed
-
-  prod:
-    mode: production
-    variables:
-      app_name: agco-portal
-      warehouse_id: "69f14dc8468ed9ef"   # TODO: confirm the prod warehouse ID
-    # In production mode the deploy must run as a service principal; set it once known:
-    # run_as:
-    #   service_principal_name: "<application-id>"

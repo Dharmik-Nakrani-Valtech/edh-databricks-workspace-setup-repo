@@ -23,24 +23,24 @@ Without it the pages load but charts are empty. Set `APP_DEBUG=1` for Dash debug
 | `pages/healthcheck.py` | Lakeflow Health CheckUP page |
 | `assets/` | Logo and CSS |
 | `app.yml` | Databricks App runtime config |
-| `databricks.yml` | Databricks Asset Bundle (dev / prod) |
+| `databricks.yml` | Databricks Asset Bundle (test) |
 | `.github/workflows/deploy.yml` | CI: validate only |
 
 ## Bundle and CI
 
-`databricks.yml` defines the app as a Databricks Asset Bundle (`dev` and `prod` targets).
+`databricks.yml` defines the app as a Databricks Asset Bundle (one target: `test`).
 Nothing is deployed automatically.
 
 Check the bundle config (changes nothing in Databricks):
 
 ```powershell
 databricks auth login --host <workspace-url>
-databricks bundle validate -t dev
+databricks bundle validate -t test
 ```
 
 The GitHub workflow (`.github/workflows/deploy.yml`) only compiles the Python files and runs
-`bundle validate` on pull requests and pushes to `main`. It has no deploy or run steps.
-It needs the `dev` environment variable `DATABRICKS_HOST` and secrets
+`bundle validate` on pull requests and pushes to `test`. It has no deploy or run steps.
+It needs the `test` environment variable `DATABRICKS_HOST` and secrets
 `DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET`; if those are not set, remove the
 validate step or the job will fail at the bundle step.
 ## Configuration
@@ -55,6 +55,6 @@ validate step or the job will fail at the bundle step.
 
 ## Known to-dos
 
-- Confirm warehouse IDs per target in `databricks.yml`; set `run_as` for prod.
+- Only the `test` environment is used. Connect the real tables (see the TODO comments in `pages/`).
 - Home KPI values (except cross-cloud) are placeholders.
 - Cross-cloud cards use sample data until wired to the AWS/GCP tables.
