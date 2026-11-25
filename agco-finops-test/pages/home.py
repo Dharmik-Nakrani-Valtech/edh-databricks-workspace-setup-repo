@@ -1,5 +1,4 @@
 import os
-import random
 from datetime import date, timedelta
 
 import pandas as pd
@@ -116,33 +115,28 @@ TABLES = {
 }
 
 
-def _sample_costs(cloud: str, start: date, end: date):
-    rows, d = [], start
-    while d <= end:
-        rng = random.Random(d.toordinal() * (1 if cloud == "aws" else 2))
-        rows.append({"date": d, "cost": 800 + rng.random() * 800})
-        d += timedelta(days=1)
-    return rows
+def get_cloud_costs(cloud: str, start: date, end: date):
+    """Daily cost rows [{"date": date, "cost": float}] for "aws" or "gcp".
+
+    TODO: query TABLES[cloud] here (table / date / cost columns are set above).
+    Until then there is no data, and the cards show an empty state.
+    """
+    return []
+
 
 def get_cross_cloud_total():
-    aws_rows = _sample_costs("aws", date.today() - timedelta(days=6), date.today())
-    gcp_rows = _sample_costs("gcp", date.today() - timedelta(days=6), date.today())
+    """Headline value for the Cross-Cloud KPI card. TODO: sum the AWS + GCP tables."""
+    return "—"
 
-    total = (
-        sum(r["cost"] for r in aws_rows)
-        + sum(r["cost"] for r in gcp_rows)
-    )
-
-    return f"${total:,.0f}"
 
 def home_kpi_row(compact=False):
-    """The 5 Home KPI cards. Used on Home and (compact) on the other dashboards."""
+    """The 5 Home KPI cards. Values are placeholders ("—") until the real tables are connected."""
     return html.Div(
         [
-            kpi_card("Month-to-Date Spend", "$1.84M", "#0B4F66", "#EAF3F7", compact),
-            kpi_card("Forecast vs Budget", "+$80K", "#D9822B", "#FDF3E7", compact),
-            kpi_card("Savings Identified", "$126K", "#2E9E5B", "#EAF6EF", compact),
-            kpi_card("Tagged Resources", "91.6%", "#2F6FB5", "#EBF2FA", compact),
+            kpi_card("Month-to-Date Spend", "—", "#0B4F66", "#EAF3F7", compact),
+            kpi_card("Forecast vs Budget", "—", "#D9822B", "#FDF3E7", compact),
+            kpi_card("Top Use Case Cost", "—", "#2E9E5B", "#EAF6EF", compact),   # TODO: top row of the use case cost table
+            kpi_card("Open Alerts", "—", "#2F6FB5", "#EBF2FA", compact),            # TODO: count from the alerts table
             kpi_card("Cross-Cloud Data Sharing Cost", get_cross_cloud_total(), "#8E44AD", "#F4ECF7", compact),
         ],
         style={
@@ -152,6 +146,7 @@ def home_kpi_row(compact=False):
             "marginBottom": "14px" if compact else "20px",
         },
     )
+
 
 NAV_ITEMS = [
     ("home", "Home", TEAL, "white"),
@@ -180,8 +175,6 @@ def nav_buttons(current):
         style={"display": "flex", "flexWrap": "wrap", "gap": "12px", "margin": "16px 0 14px 0"},
     )
 
-def get_cloud_costs(cloud: str, start: date, end: date):
-    return _sample_costs(cloud, start, end)
 
 def _resolve_range(mode, start_date, end_date):
     today = date.today()
@@ -310,6 +303,8 @@ def register_cross_cloud_callbacks(app):
                 return _empty_figure(error), "", "", wrap_style
 
             rows = get_cloud_costs(chart_id, start, end)
+            if not rows:
+                return _empty_figure("No data connected yet"), "—", f"{start} - {end}", wrap_style
 
             vals = [r["cost"] for r in rows]
 
@@ -518,10 +513,8 @@ home_layout = html.Div(
 
                         html.Hr(),
 
-                        html.P("⚠ Compute cost spike detected"),
-                        html.P("⚠ Idle virtual machines identified"),
-                        html.P("⚠ Storage growth trend increasing"),
-                        html.P("✅ Reserved instance renewal available"),
+                        # TODO: list real alerts here (e.g. from the alerts table).
+                        html.P("No alerts connected yet.", style={"color": "#4A5B68"}),
                     ],
                     style={
                         "backgroundColor": "white",
@@ -543,7 +536,7 @@ home_layout = html.Div(
                         html.Hr(),
 
                         html.H2(
-                            "14",
+                            "—",
                             style={
                                 "fontFamily": FONT_HEADLINE,
                                 "color": ORANGE,

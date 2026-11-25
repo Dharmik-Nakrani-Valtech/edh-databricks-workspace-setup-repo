@@ -477,6 +477,7 @@ def build_layout():
                     kpi("k-success", "Success rate (%)", "Jobs whose latest run succeeded", GREY),
                     kpi("k-failed", "Failed jobs", "Latest run failed or errored", RED),
                     kpi("k-cancelled", "Cancelled jobs", "Latest run was cancelled", ORANGE),
+                    kpi("k-failcost", "Cost of failed runs", "Needs job cost data", BLUE),   # TODO: sum cost of failed runs
                 ], className="hc-cards"),
                 html.Div([
                     panel("Job health trend", "g-trend",

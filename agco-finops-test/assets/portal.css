@@ -54,7 +54,7 @@
 .hc-flabel { font-size: 12px; font-weight: 600; color: #08394B; margin-bottom: 6px; }
 .hc-main-wrap { flex: 1; min-width: 0; }
 .hc-main { display: flex; flex-direction: column; gap: 14px; }
-.hc-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.hc-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
 .hc-card { border-radius: 12px; color: #fff; padding: 14px 18px; text-align: center; }
 .hc-card-title { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: rgba(255,255,255,.85); }
 .hc-card-value { font-family: 'Noto Serif', Georgia, serif; font-size: 30px; font-weight: 700; margin-top: 4px; }
