@@ -302,9 +302,8 @@ KPI_ROW = html.Div(
         kpi_card("kpi-total", "Total spend", TEAL),
         kpi_card("kpi-change", "Vs previous period", GREEN),
         kpi_card("kpi-avg", "Daily average", ORANGE),
-        kpi_card("kpi-unattributed", "Unattributed cost %", "#7A5C8A"),   # TODO: cost with no use case / owner, as % of total
     ],
-    style={"display": "grid", "gridTemplateColumns": "repeat(4, 1fr)", "gap": "14px",
+    style={"display": "grid", "gridTemplateColumns": "repeat(3, 1fr)", "gap": "14px",
            "gridColumn": "2", "gridRow": "3"},
 )
 
@@ -350,22 +349,27 @@ GRAPH_ROW = html.Div(
 # ---------------------------------------------------------------
 # USE CASE COST
 # Set USE_CASE_TABLE (catalog.schema.table) with columns: usage_date, use_case, cost_usd
-# to read real data. While it is empty, the section shows an empty state.
+# to read real data. While it is empty, SAMPLE data is shown (clearly labelled).
 # ---------------------------------------------------------------
 USE_CASE_TABLE = os.environ.get("USE_CASE_TABLE", "")
+SAMPLE_USE_CASES = ["Customer 360", "Demand Forecasting", "Supply Chain Analytics",
+                    "Predictive Maintenance", "Finance Reporting", "Marketing Mix", "Quality Inspection"]
 
 
 def get_use_case_costs(start, end):
-    """Returns (DataFrame[use_case, cost], False). Empty until USE_CASE_TABLE is set."""
-    if not USE_CASE_TABLE:
-        return pd.DataFrame(columns=["use_case", "cost"]), False
-    df = sqlQuery(
-        f"SELECT use_case, SUM(cost_usd) AS cost FROM {USE_CASE_TABLE} "
-        "WHERE usage_date BETWEEN :start AND :end AND use_case IS NOT NULL GROUP BY use_case",
-        {"start": str(start), "end": str(end)},
-    )
-    df["cost"] = pd.to_numeric(df["cost"], errors="coerce").fillna(0.0)
-    return df, False
+    """Returns (DataFrame[use_case, cost], is_sample)."""
+    if USE_CASE_TABLE:
+        df = sqlQuery(
+            f"SELECT use_case, SUM(cost_usd) AS cost FROM {USE_CASE_TABLE} "
+            "WHERE usage_date BETWEEN :start AND :end AND use_case IS NOT NULL GROUP BY use_case",
+            {"start": str(start), "end": str(end)},
+        )
+        df["cost"] = pd.to_numeric(df["cost"], errors="coerce").fillna(0.0)
+        return df, False
+    days = (end - start).days + 1
+    rows = [{"use_case": n, "cost": round((1800 - i * 210) * days * (0.9 + (i % 3) * 0.07), 2)}
+            for i, n in enumerate(SAMPLE_USE_CASES)]
+    return pd.DataFrame(rows), True
 
 # ---------------------------------------------------------------
 # Layout
@@ -811,8 +815,7 @@ def render_use_cases(start, end):
         log.exception("Failed to load use case costs")
         return _empty_fig("Could not load use case cost"), "", "Could not load data."
     if df.empty:
-        msg = "No use case data connected yet" if not USE_CASE_TABLE else "No data for the selected dates"
-        return _empty_fig(msg), "", msg
+        return _empty_fig(), "", ""
     df = df.sort_values("cost", ascending=True)
     fig = go.Figure(go.Bar(
         x=df["cost"], y=df["use_case"], orientation="h",
@@ -834,5 +837,6 @@ def render_use_cases(start, end):
                     "border": "none", "borderBottom": f"1px solid {ROW_LINE}"},
         style_cell_conditional=[{"if": {"column_id": "Cost"}, "textAlign": "right"}],
     )
-    note = f"Total {df['cost'].sum():,.2f} USD for the selected dates."
+    note = ("SAMPLE DATA - set USE_CASE_TABLE to show real use case cost."
+            if is_sample else f"Total {df['cost'].sum():,.2f} USD for the selected dates.")
     return fig, table, note
