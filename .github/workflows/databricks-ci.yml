@@ -1,4 +1,4 @@
-name: AGCO Databricks CI
+name: Databricks Utilities CI
 
 on:
   pull_request:
