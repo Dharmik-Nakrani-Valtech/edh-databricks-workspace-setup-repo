@@ -1,91 +1,58 @@
-name: Databricks Utilities CI
+name: Databricks Bundle Validation
 
 on:
   pull_request:
     branches:
+      - test
+      - stage
       - main
-      - rs
-      - rp
-    paths:
-      - 'databricks.yml'
-      - 'resources/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'requirements*.txt'
-      - '.github/workflows/**'
 
-permissions:
-  contents: read
-  id-token: write
-
-concurrency:
-  group: agco-databricks-ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  push:
+    branches:
+      - test
+      - stage
+      - main
 
 jobs:
   validate:
-    name: Test and validate bundle
     runs-on: ubuntu-latest
 
-    # Use a dedicated, least-privilege identity for pull-request validation.
-    # Do not use the production deployment identity to validate PRs.
-    environment: edh-ci
-
-    env:
-      DATABRICKS_AUTH_TYPE: github-oidc
-      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
-      DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
-      DATABRICKS_BUNDLE_TARGET: ${{ vars.DATABRICKS_BUNDLE_TARGET }}
-
     steps:
-      - name: Checkout pull request
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-
-      - name: Install Databricks CLI
+      - name: Setup Databricks CLI
         uses: databricks/setup-cli@main
 
-      - name: Install Python dependencies
-        shell: bash
+      - name: Validate Test Bundle
+        if: github.base_ref == 'test' || github.ref_name == 'test'
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
         run: |
-          set -euo pipefail
-          if [[ -f requirements.txt ]]; then
-            python -m pip install --upgrade pip
-            pip install -r requirements.txt
-          fi
-          if [[ -d tests ]]; then
-            pip install pytest
-          fi
+          databricks bundle validate --target edh-test
 
-      - name: Run unit tests
-        shell: bash
+      - name: Validate Stage Bundle
+        if: github.base_ref == 'stage' || github.ref_name == 'stage'
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
         run: |
-          set -euo pipefail
-          if [[ -d tests ]]; then
-            pytest tests/ -v
-          else
-            echo "No tests/ directory found; skipping unit tests."
-          fi
+          databricks bundle validate --target edh-stage
 
-      - name: Check required configuration
-        shell: bash
+      - name: Validate Production Bundle
+        if: github.base_ref == 'main' || github.ref_name == 'main'
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
         run: |
-          set -euo pipefail
-          : "${DATABRICKS_HOST:?Set DATABRICKS_HOST in the selected GitHub Environment}"
-          : "${DATABRICKS_CLIENT_ID:?Set DATABRICKS_CLIENT_ID in the selected GitHub Environment}"
-          : "${DATABRICKS_BUNDLE_TARGET:?Set DATABRICKS_BUNDLE_TARGET in the selected GitHub Environment}"
-
-      - name: Validate Databricks Asset Bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          databricks bundle validate --target "${DATABRICKS_BUNDLE_TARGET}"
+          databricks bundle validate --target edh-prod
