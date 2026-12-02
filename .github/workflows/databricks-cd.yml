@@ -1,0 +1,298 @@
+name: Databricks Utilities CD
+
+run-name: >-
+  Databricks ${{ github.event_name == 'workflow_dispatch' && format('manual deploy to {0}', inputs.environment) || (startsWith(github.ref, 'refs/tags/') && format('release {0}', github.ref_name)) || format('branch deploy from {0}', github.ref_name) }}
+
+on:
+  push:
+    branches:
+      - main
+      - rs
+      - rp
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Databricks environment
+        type: choice
+        required: true
+        options:
+          - dev
+          - qa
+          - stage
+          - prod
+      run_metadata_pipeline:
+        description: Run metadata pipeline if data-contract/config files changed
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+# Serialize deployments per target. Never cancel an in-progress deployment.
+concurrency:
+  group: agco-databricks-cd-${{ inputs.environment || (github.ref_name == 'main' && 'dev') || (github.ref_name == 'rs' && 'stage') || (github.ref_name == 'rp' && 'prod') || (startsWith(github.ref, 'refs/tags/') && 'prod') || 'unknown' }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve deployment target
+    runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.mapping.outputs.target }}
+      github_environment: ${{ steps.mapping.outputs.github_environment }}
+      is_release: ${{ steps.mapping.outputs.is_release }}
+    steps:
+      - name: Map Git reference to environment
+        id: mapping
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          MANUAL_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET="${MANUAL_ENVIRONMENT}"
+          elif [[ "${REF}" == refs/tags/v* ]]; then
+            TARGET="prod"
+          else
+            case "${REF_NAME}" in
+              main) TARGET="dev" ;;
+              rs)   TARGET="stage" ;;
+              rp)   TARGET="prod" ;;
+              *)
+                echo "::error::Unsupported deployment ref: ${REF}"
+                exit 1
+                ;;
+            esac
+          fi
+
+          case "${TARGET}" in
+            dev|qa|stage|prod) ;;
+            *)
+              echo "::error::Invalid deployment target: ${TARGET}"
+              exit 1
+              ;;
+          esac
+
+          echo "target=${TARGET}" >> "${GITHUB_OUTPUT}"
+          echo "github_environment=edh-${TARGET}" >> "${GITHUB_OUTPUT}"
+          if [[ "${REF}" == refs/tags/v* ]]; then
+            echo "is_release=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "is_release=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  deploy:
+    name: Deploy bundle to ${{ needs.resolve.outputs.target }}
+    needs: resolve
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.resolve.outputs.github_environment }}
+
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+      DATABRICKS_BUNDLE_TARGET: ${{ vars.DATABRICKS_BUNDLE_TARGET }}
+      SQL_WAREHOUSE_NAME: ${{ vars.SQL_WAREHOUSE_NAME }}
+      PROJECT_TAG: ${{ vars.PROJECT_TAG }}
+      SHARED_CLUSTER_NAME: ${{ vars.SHARED_CLUSTER_NAME }}
+      BUNDLE_SHARED_CLUSTER_KEY: ${{ vars.BUNDLE_SHARED_CLUSTER_KEY }}
+      METADATA_JOB_NAME: ${{ vars.METADATA_JOB_NAME }}
+      DEPLOY_TARGET: ${{ needs.resolve.outputs.target }}
+      RUN_METADATA_PIPELINE: ${{ github.event_name != 'workflow_dispatch' || inputs.run_metadata_pipeline }}
+
+    steps:
+      - name: Checkout exact triggering ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Verify authentication and configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${DATABRICKS_HOST:?Set DATABRICKS_HOST in GitHub Environment}"
+          : "${DATABRICKS_CLIENT_ID:?Set DATABRICKS_CLIENT_ID in GitHub Environment}"
+          : "${DATABRICKS_BUNDLE_TARGET:?Set DATABRICKS_BUNDLE_TARGET in GitHub Environment}"
+          : "${SQL_WAREHOUSE_NAME:?Set SQL_WAREHOUSE_NAME in GitHub Environment}"
+          : "${PROJECT_TAG:?Set PROJECT_TAG in GitHub Environment}"
+          : "${BUNDLE_VAR_google_service_account:?Set GOOGLE_SERVICE_ACCOUNT in GitHub Environment}"
+          databricks current-user me --output json
+
+      - name: Check and create serverless SQL warehouse
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Checking SQL warehouse: ${SQL_WAREHOUSE_NAME}"
+
+          WAREHOUSES_JSON="$(databricks warehouses list --output json)"
+          EXISTING_ID="$(
+            jq -r --arg name "${SQL_WAREHOUSE_NAME}" \
+              '(.warehouses // .)[]? | select(.name == $name) | .id' \
+              <<< "${WAREHOUSES_JSON}" | head -n 1
+          )"
+
+          if [[ -n "${EXISTING_ID}" ]]; then
+            echo "Warehouse already exists: ${SQL_WAREHOUSE_NAME} (${EXISTING_ID})"
+          else
+            echo "Creating serverless SQL warehouse: ${SQL_WAREHOUSE_NAME}"
+            jq -n \
+              --arg name "${SQL_WAREHOUSE_NAME}" \
+              --arg env "${DEPLOY_TARGET}" \
+              --arg project "${PROJECT_TAG}" \
+              '{
+                name: $name,
+                cluster_size: "2X-Small",
+                min_num_clusters: 1,
+                max_num_clusters: 1,
+                auto_stop_mins: 2,
+                enable_serverless_compute: true,
+                enable_photon: true,
+                warehouse_type: "PRO",
+                tags: {
+                  custom_tags: {
+                    Environment: $env,
+                    CreatedBy: "github-actions",
+                    Project: $project
+                  }
+                }
+              }' > warehouse-create.json
+
+            databricks warehouses create --json @warehouse-create.json
+          fi
+
+      - name: Handle missing shared-cluster bundle binding
+        if: ${{ env.SHARED_CLUSTER_NAME != '' && env.BUNDLE_SHARED_CLUSTER_KEY != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CLUSTERS_JSON="$(databricks clusters list --output json)"
+          CLUSTER_ID="$(
+            jq -r --arg name "${SHARED_CLUSTER_NAME}" \
+              '(.clusters // .)[]? | select(.cluster_name == $name) | .cluster_id' \
+              <<< "${CLUSTERS_JSON}" | head -n 1
+          )"
+
+          if [[ -z "${CLUSTER_ID}" ]]; then
+            echo "Shared cluster missing; unbinding stale bundle state."
+            databricks bundle deployment unbind \
+              "${BUNDLE_SHARED_CLUSTER_KEY}" \
+              --target "${DATABRICKS_BUNDLE_TARGET}" \
+              --force-lock
+          else
+            echo "Shared cluster exists: ${CLUSTER_ID}"
+          fi
+
+      - name: Validate bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          databricks bundle validate --target "${DATABRICKS_BUNDLE_TARGET}"
+
+      - name: Deploy bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          databricks bundle deploy \
+            --target "${DATABRICKS_BUNDLE_TARGET}" \
+            --force-lock
+
+      - name: Detect metadata pipeline input changes
+        id: metadata_changes
+        if: ${{ env.RUN_METADATA_PIPELINE == 'true' }}
+        shell: bash
+        env:
+          PUSH_BEFORE_SHA: ${{ github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          PREVIOUS_COMMIT=""
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && -n "${PUSH_BEFORE_SHA}" && "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ]]; then
+            PREVIOUS_COMMIT="${PUSH_BEFORE_SHA}"
+          else
+            PREVIOUS_COMMIT="$(git rev-parse "${GITHUB_SHA}^" 2>/dev/null || true)"
+          fi
+
+          if [[ -z "${PREVIOUS_COMMIT}" ]]; then
+            echo "No previous commit found; treating as relevant changes."
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          elif git diff --quiet "${PREVIOUS_COMMIT}" "${GITHUB_SHA}" -- src/data_contracts/ src/config/; then
+            echo "No data-contract/config changes; skipping metadata pipeline."
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Relevant data-contract/config changes detected."
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Run metadata pipeline if required
+        if: ${{ steps.metadata_changes.outputs.changed == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${METADATA_JOB_NAME:?Set METADATA_JOB_NAME in GitHub Environment}"
+
+          JOBS_JSON="$(databricks jobs list --output json)"
+          JOB_ID="$(
+            jq -r --arg name "${METADATA_JOB_NAME}" \
+              '(.jobs // .)[]? |
+               select((.settings.name // .name) == $name) |
+               .job_id' <<< "${JOBS_JSON}" | head -n 1
+          )"
+
+          if [[ -z "${JOB_ID}" || "${JOB_ID}" == "null" ]]; then
+            echo "::error::Job not found: ${METADATA_JOB_NAME}"
+            exit 1
+          fi
+
+          RUNS_JSON="$(databricks jobs list-runs \
+            --job-id "${JOB_ID}" \
+            --active-only \
+            --output json)"
+
+          ACTIVE_RUN_ID="$(jq -r '(.runs // []) | first | .run_id // empty' <<< "${RUNS_JSON}")"
+
+          if [[ -n "${ACTIVE_RUN_ID}" ]]; then
+            echo "Job already has active run ${ACTIVE_RUN_ID}; skipping duplicate trigger."
+            exit 0
+          fi
+
+          RUN_RESPONSE="$(databricks jobs run-now \
+            "${JOB_ID}" \
+            --no-wait \
+            --idempotency-token "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --output json)"
+
+          RUN_ID="$(jq -r '.run_id // empty' <<< "${RUN_RESPONSE}")"
+          if [[ -z "${RUN_ID}" ]]; then
+            echo "::error::Job trigger did not return a run ID."
+            echo "${RUN_RESPONSE}"
+            exit 1
+          fi
+          echo "Metadata pipeline started. Run ID: ${RUN_ID}"
+
+      - name: Deployment summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## AGCO Databricks deployment"
+            echo ""
+            echo "- Target: \`${DEPLOY_TARGET}\`"
+            echo "- Bundle target: \`${DATABRICKS_BUNDLE_TARGET}\`"
+            echo "- Git ref: \`${GITHUB_REF}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Run: \`${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
