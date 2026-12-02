@@ -6,9 +6,11 @@ run-name: >-
 on:
   push:
     branches:
+      - test
+      - stage
       - main
-      - rs
-      - rp
+      - 'rs*'
+      - 'rp*'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -64,8 +66,10 @@ jobs:
           else
             case "${REF_NAME}" in
               main) TARGET="dev" ;;
-              rs)   TARGET="stage" ;;
-              rp)   TARGET="prod" ;;
+              test) TARGET="qa" ;;
+              stage) TARGET="stage" ;;
+              rs*) TARGET="stage" ;;
+              rp*) TARGET="prod" ;;
               *)
                 echo "::error::Unsupported deployment ref: ${REF}"
                 exit 1
