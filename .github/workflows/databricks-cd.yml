@@ -1,4 +1,4 @@
-name: Databricks Deployment
+name: Deploy to Databricks
 
 on:
   push:
@@ -13,27 +13,137 @@ jobs:
 
   deploy-test:
     if: github.ref_name == 'test'
-    uses: ./.github/workflows/reusable-deploy.yml
-    with:
-      environment: edh-test
-      target: edh-test
-      job_name: dh-meta-data-pipeline-main-test
-    secrets: inherit
+
+    runs-on: ubuntu-latest
+
+    environment: edh-test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: databricks/setup-cli@main
+
+      - name: Create SQL Warehouse
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          ENVIRONMENT: edh-test
+          PROJECT_NAME: edh-demo
+        run: |
+          chmod +x .github/workflows/scripts/create_sql_warehouse.sh
+          ./.github/workflows/scripts/create_sql_warehouse.sh
+
+      - name: Deploy Bundle
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          TARGET: edh-test
+        run: |
+          chmod +x .github/workflows/scripts/deploy_bundle.sh
+          ./.github/workflows/scripts/deploy_bundle.sh
+
+      - name: Trigger Metadata Job
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          JOB_NAME: dh-meta-data-pipeline-main-test
+        run: |
+          chmod +x .github/workflows/scripts/trigger_metadata_job.sh
+          ./.github/workflows/scripts/trigger_metadata_job.sh
 
   deploy-stage:
+
     if: github.ref_name == 'stage'
-    uses: ./.github/workflows/reusable-deploy.yml
-    with:
-      environment: edh-stage
-      target: edh-stage
-      job_name: dh-meta-data-pipeline-main-staging
-    secrets: inherit
+
+    runs-on: ubuntu-latest
+
+    environment: edh-stage
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: databricks/setup-cli@main
+
+      - name: Create SQL Warehouse
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          ENVIRONMENT: edh-stage
+          PROJECT_NAME: edh-staging
+        run: |
+          chmod +x .github/workflows/scripts/create_sql_warehouse.sh
+          ./.github/workflows/scripts/create_sql_warehouse.sh
+
+      - name: Deploy Bundle
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          TARGET: edh-stage
+        run: |
+          chmod +x .github/workflows/scripts/deploy_bundle.sh
+          ./.github/workflows/scripts/deploy_bundle.sh
+
+      - name: Trigger Metadata Job
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          JOB_NAME: dh-meta-data-pipeline-main-staging
+        run: |
+          chmod +x .github/workflows/scripts/trigger_metadata_job.sh
+          ./.github/workflows/scripts/trigger_metadata_job.sh
 
   deploy-prod:
+
     if: github.ref_name == 'main'
-    uses: ./.github/workflows/reusable-deploy.yml
-    with:
-      environment: edh-prod
-      target: edh-prod
-      job_name: dh-meta-data-pipeline-main-prod
-    secrets: inherit
+
+    runs-on: ubuntu-latest
+
+    environment: edh-prod
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: databricks/setup-cli@main
+
+      - name: Create SQL Warehouse
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          ENVIRONMENT: edh-prod
+          PROJECT_NAME: edh-prod
+        run: |
+          chmod +x .github/workflows/scripts/create_sql_warehouse.sh
+          ./.github/workflows/scripts/create_sql_warehouse.sh
+
+      - name: Deploy Bundle
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+          BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          TARGET: edh-prod
+        run: |
+          chmod +x .github/workflows/scripts/deploy_bundle.sh
+          ./.github/workflows/scripts/deploy_bundle.sh
+
+      - name: Trigger Metadata Job
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          JOB_NAME: dh-meta-data-pipeline-main-prod
+        run: |
+          chmod +x .github/workflows/scripts/trigger_metadata_job.sh
+          ./.github/workflows/scripts/trigger_metadata_job.sh
