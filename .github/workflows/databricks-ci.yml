@@ -33,7 +33,7 @@ jobs:
           DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
           BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
         run: |
-          databricks bundle validate --target edh-test
+          databricks bundle validate --target test
 
       - name: Validate Stage Bundle
         if: github.base_ref == 'stage' || github.ref_name == 'stage'
