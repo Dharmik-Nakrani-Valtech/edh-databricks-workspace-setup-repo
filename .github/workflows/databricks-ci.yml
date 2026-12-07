@@ -16,7 +16,6 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    environment: edh-test
 
     steps:
       - name: Checkout Repository
@@ -33,7 +32,6 @@ jobs:
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
           DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
           BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
-          ENVIRONMENT: "edh-test"
         run: |
           databricks bundle validate --target test
 
