@@ -1,0 +1,15 @@
+{
+  "_comment": "Single place to enable/disable rules and set severity (error|warning). Warnings never fail the run.",
+  "rules": {
+    "C1": {"enabled": true, "severity": "error", "schema": "schemas/C1-cdc-requires-primary-key.schema.json",
+           "description": "CDC load pipelines require a non-empty primary key"},
+    "C2": {"enabled": true, "severity": "error", "schema": "schemas/C2-pipeline-name-required.schema.json",
+           "description": "Pipeline name is required"},
+    "C3": {"enabled": true, "severity": "error", "schema": "schemas/C3-source-server-required.schema.json",
+           "description": "Source server is required"},
+    "J1": {"enabled": true, "severity": "error",
+           "description": "No self-dependency, unknown dependency or dependency cycle between tasks"},
+    "J2": {"enabled": true, "severity": "error", "scope": "per_job",
+           "description": "No duplicate task_key (scope: per_job | global; override with --j2-scope or J2_SCOPE)"}
+  }
+}
