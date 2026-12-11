@@ -1,0 +1,5 @@
+pipeline:
+  name: customers
+  process_type: FULL_LOAD
+source:
+  server: srv1

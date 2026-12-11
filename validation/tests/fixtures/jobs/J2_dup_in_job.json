@@ -1,0 +1,17 @@
+{
+ "resources": {
+  "jobs": {
+   "job_a": {
+    "name": "job_a",
+    "tasks": [
+     {
+      "task_key": "a"
+     },
+     {
+      "task_key": "a"
+     }
+    ]
+   }
+  }
+ }
+}

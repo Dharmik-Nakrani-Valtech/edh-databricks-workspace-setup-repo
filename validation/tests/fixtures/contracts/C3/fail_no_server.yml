@@ -1,0 +1,4 @@
+pipeline:
+  name: orders
+  process_type: FULL_LOAD
+source: {}
