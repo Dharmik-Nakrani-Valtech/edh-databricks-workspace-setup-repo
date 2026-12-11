@@ -58,3 +58,80 @@ validate step or the job will fail at the bundle step.
 - Only the `test` environment is used. Connect the real tables (see the TODO comments in `pages/`).
 - Home KPI values (except cross-cloud) are placeholders.
 - Cross-cloud cards use sample data until wired to the AWS/GCP tables.
+
+## CI validation rules
+
+CI fails on invalid config before anything is deployed. Order (fail fast): contract schema check, then
+`databricks bundle validate`, then job graph check. Deploy (`databricks-cd.yml`) `needs:` this gate.
+All rules are enabled, severity, and options live in [validation/rules.json](validation/rules.json).
+A `warning` is annotated but does not fail the run.
+
+| ID | Level | Checks |
+|---|---|---|
+| C1 | contract | If the pipeline process type is CDC load, a non-empty primary key is required |
+| C2 | contract | Pipeline name is required |
+| C3 | contract | Source server is required |
+| J1 | job | A task must not depend on itself, on an unknown `task_key`, or form a dependency cycle |
+| J2 | job | No duplicate `task_key`. Scope `per_job` (default) or `global` |
+
+**Placeholders (to confirm):** the contract field names are placeholders (`pipeline.name`,
+`pipeline.process_type: CDC_LOAD`, `primary_key`, `source.server`), contracts are expected as YAML/JSON under
+`data_contracts/`. Edit only the files in [validation/schemas/](validation/schemas/) to match the real format.
+
+**J2 scope:** precedence is `--j2-scope` flag > `J2_SCOPE` env var > `rules.json` (`J2.scope`) > `per_job`.
+In the workflow set the `j2_scope` input.
+
+### Run locally
+
+```bash
+pip install -r validation/requirements.txt
+python -m pytest -q validation                                   # unit tests
+python validation/check_contracts.py --contracts-path data_contracts
+databricks bundle validate -t test -o json > bundle.json          # read-only; needs auth
+python validation/check_job_graph.py bundle.json --j2-scope per_job
+```
+
+### Add a rule
+
+1. Contract rule: add `validation/schemas/Cn-....schema.json` and an entry `"Cn"` in `rules.json` with `schema`.
+2. Job rule: add a check function in `validation/check_job_graph.py`, call it from `main`, and add an entry in `rules.json`.
+3. Add a passing and a failing fixture under `validation/tests/fixtures/` and a test.
+
+### Use from another repo
+
+Pin a version tag of this repo (scripts and rules are resolved from the same tag):
+
+```yaml
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: AGCO-OneDigital/enterprise-data-hub-utilities-all/.github/actions/bundle-validation@v1.0.0
+        with:
+          target: test
+          contracts_path: data_contracts      # repo-specific inputs: bundle_path, jobs_path, rules_file, j2_scope
+          databricks_host: ${{ secrets.DATABRICKS_HOST }}
+          databricks_client_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          databricks_client_secret: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+```
+
+Pass `rules_file` to use the consuming repo's own rules. The tag must be created and pushed by the team.
+
+### Manual settings (not changed by this repo)
+
+- Branch protection on `test`, `stage`, `main`: make the `validate` job of "Databricks Bundle Validation" (and `unit-tests`) a required status check.
+- Check reviewers/secrets on the `edh-test`, `edh-stage`, `edh-prod` environments. Secrets are not available to fork PRs, so validate fails there.
+- If this repo is private, allow its actions to be used by other repos (Settings > Actions > General > Access).
+
+### Suggested extra rules (for team review, not implemented)
+
+| Suggestion | Proposal |
+|---|---|
+| Every task defines compute (cluster or serverless) | mandatory |
+| No hardcoded workspace hosts/IDs in resources | mandatory |
+| Each job has an owner/tags | optional |
+| Each job schedule/trigger is explicit (set or paused) | optional |
+| Contract target table follows naming convention | optional |
