@@ -61,22 +61,33 @@ validate step or the job will fail at the bundle step.
 
 ## CI validation rules
 
-CI fails on invalid config before anything is deployed. Order (fail fast): contract schema check, then
-`databricks bundle validate`, then job graph check. Deploy (`databricks-cd.yml`) `needs:` this gate.
-All rules are enabled, severity, and options live in [validation/rules.json](validation/rules.json).
-A `warning` is annotated but does not fail the run.
+CI fails on invalid config before anything is deployed. Order (fail fast):
 
-| ID | Level | Checks |
+1. YAML syntax and duplicate keys (all YAML in the repo, except `yaml_exclude` globs)
+2. Data contract rules
+3. Job rules on the job YAML (offline: `databricks.yml` plus its `include:` globs, exact file names)
+4. `databricks bundle validate` (read-only, needs workspace auth)
+5. Job rules again on the merged bundle JSON (covers `targets.*` overrides)
+
+Deploy (`databricks-cd.yml`) `needs:` this gate. Enable/disable, severity and options for every rule live in
+[validation/rules.json](validation/rules.json). A `warning` is reported but does not fail the run.
+
+| ID | Name(s) | Checks |
 |---|---|---|
-| C1 | contract | If the pipeline process type is CDC load, a non-empty primary key is required |
-| C2 | contract | Pipeline name is required |
-| C3 | contract | Source server is required |
-| J1 | job | A task must not depend on itself, on an unknown `task_key`, or form a dependency cycle |
-| J2 | job | No duplicate `task_key`. Scope `per_job` (default) or `global` |
+| Y1 | YAML_SYNTAX | Every YAML file parses |
+| Y2 | YAML_DUPLICATE_KEY | No key written twice in one mapping. Anchors, aliases and `<<` merges are allowed |
+| C1 | CDC_PRIMARY_KEY_REQUIRED | If the process type is CDC load, the primary key is a non-empty list of non-blank strings |
+| C2 | PIPELINE_NAME_REQUIRED | Pipeline name is present, a string, and not blank |
+| C3 | SOURCE_SERVER_REQUIRED | Source server is present, a string, and not blank |
+| J1 | TASK_SELF_DEPENDENCY, TASK_UNKNOWN_DEPENDENCY, TASK_DEPENDENCY_CYCLE | Task dependency graph of each job is valid |
+| J2 | DUPLICATE_TASK_KEY | No duplicate `task_key`. Scope `per_job` (default) or `global` |
+| J3 | TASK_CONFIG | Job and task are mappings, `task_key` is not blank, `depends_on` is a list of `{task_key}`, at most one task type. No known task type is a warning (`no_task_type_severity`) |
 
-**Placeholders (to confirm):** the contract field names are placeholders (`pipeline.name`,
-`pipeline.process_type: CDC_LOAD`, `primary_key`, `source.server`), contracts are expected as YAML/JSON under
-`data_contracts/`. Edit only the files in [validation/schemas/](validation/schemas/) to match the real format.
+**Placeholders (to confirm):** the repo has no data contracts yet, so the contract field names are placeholders
+(`pipeline.name`, `pipeline.process_type: CDC_LOAD`, `primary_key`, `source.server`), and contracts are expected as
+YAML/JSON under `data_contracts/`. Edit only the files in [validation/schemas/](validation/schemas/) to match
+the real format. Other mandatory fields and allowed values (for example process types) are not checked until
+they are confirmed.
 
 **J2 scope:** precedence is `--j2-scope` flag > `J2_SCOPE` env var > `rules.json` (`J2.scope`) > `per_job`.
 In the workflow set the `j2_scope` input.
@@ -84,17 +95,19 @@ In the workflow set the `j2_scope` input.
 ### Run locally
 
 ```bash
-pip install -r validation/requirements.txt
+pip install -r validation/requirements.txt pytest
 python -m pytest -q validation                                   # unit tests
+python validation/check_yaml.py --root .
 python validation/check_contracts.py --contracts-path data_contracts
+python validation/check_job_graph.py --bundle-dir .              # offline job checks
 databricks bundle validate -t test -o json > bundle.json          # read-only; needs auth
-python validation/check_job_graph.py bundle.json --j2-scope per_job
+python validation/check_job_graph.py bundle.json                  # job checks after merge
 ```
 
 ### Add a rule
 
 1. Contract rule: add `validation/schemas/Cn-....schema.json` and an entry `"Cn"` in `rules.json` with `schema`.
-2. Job rule: add a check function in `validation/check_job_graph.py`, call it from `main`, and add an entry in `rules.json`.
+2. Job rule: add a check function in `validation/check_job_graph.py`, call it from `run_checks`, report through `Report.add`, and add an entry in `rules.json`.
 3. Add a passing and a failing fixture under `validation/tests/fixtures/` and a test.
 
 ### Use from another repo
@@ -112,7 +125,7 @@ jobs:
       - uses: AGCO-OneDigital/enterprise-data-hub-utilities-all/.github/actions/bundle-validation@v1.0.0
         with:
           target: test
-          contracts_path: data_contracts      # repo-specific inputs: bundle_path, jobs_path, rules_file, j2_scope
+          contracts_path: data_contracts      # also: bundle_path, jobs_path, rules_file, j2_scope, yaml_exclude
           databricks_host: ${{ secrets.DATABRICKS_HOST }}
           databricks_client_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
           databricks_client_secret: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
