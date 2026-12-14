@@ -1,15 +1,29 @@
 {
   "_comment": "Single place to enable/disable rules and set severity (error|warning). Warnings never fail the run.",
   "rules": {
+    "Y1": {"enabled": true, "severity": "error",
+           "description": "YAML_SYNTAX: every YAML file parses"},
+    "Y2": {"enabled": true, "severity": "error",
+           "description": "YAML_DUPLICATE_KEY: no duplicate keys in one mapping (YAML merge keys '<<' are allowed)"},
     "C1": {"enabled": true, "severity": "error", "schema": "schemas/C1-cdc-requires-primary-key.schema.json",
-           "description": "CDC load pipelines require a non-empty primary key"},
+           "name": "CDC_PRIMARY_KEY_REQUIRED",
+           "description": "CDC pipeline requires at least one valid (non-blank) primary key"},
     "C2": {"enabled": true, "severity": "error", "schema": "schemas/C2-pipeline-name-required.schema.json",
-           "description": "Pipeline name is required"},
+           "name": "PIPELINE_NAME_REQUIRED",
+           "description": "Pipeline name is required and must not be blank"},
     "C3": {"enabled": true, "severity": "error", "schema": "schemas/C3-source-server-required.schema.json",
-           "description": "Source server is required"},
+           "name": "SOURCE_SERVER_REQUIRED",
+           "description": "Source server is required and must not be blank"},
     "J1": {"enabled": true, "severity": "error",
-           "description": "No self-dependency, unknown dependency or dependency cycle between tasks"},
+           "description": "TASK_SELF_DEPENDENCY, TASK_UNKNOWN_DEPENDENCY, TASK_DEPENDENCY_CYCLE"},
     "J2": {"enabled": true, "severity": "error", "scope": "per_job",
-           "description": "No duplicate task_key (scope: per_job | global; override with --j2-scope or J2_SCOPE)"}
+           "description": "DUPLICATE_TASK_KEY (scope: per_job | global; override with --j2-scope or J2_SCOPE)"},
+    "J3": {"enabled": true, "severity": "error",
+           "description": "TASK_CONFIG: task is a mapping, task_key is a non-blank string, depends_on is a list of {task_key}, at most one task type",
+           "no_task_type_severity": "warning",
+           "task_types": ["notebook_task", "spark_python_task", "python_wheel_task", "spark_jar_task",
+                          "spark_submit_task", "sql_task", "pipeline_task", "run_job_task", "dbt_task",
+                          "condition_task", "for_each_task", "clean_rooms_notebook_task", "dashboard_task",
+                          "power_bi_task", "gen_ai_compute_task"]}
   }
 }
