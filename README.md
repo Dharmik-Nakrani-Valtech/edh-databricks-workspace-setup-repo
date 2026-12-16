@@ -72,22 +72,34 @@ CI fails on invalid config before anything is deployed. Order (fail fast):
 Deploy (`databricks-cd.yml`) `needs:` this gate. Enable/disable, severity and options for every rule live in
 [validation/rules.json](validation/rules.json). A `warning` is reported but does not fail the run.
 
-| ID | Name(s) | Checks |
-|---|---|---|
-| Y1 | YAML_SYNTAX | Every YAML file parses |
-| Y2 | YAML_DUPLICATE_KEY | No key written twice in one mapping. Anchors, aliases and `<<` merges are allowed |
-| C1 | CDC_PRIMARY_KEY_REQUIRED | If the process type is CDC load, the primary key is a non-empty list of non-blank strings |
-| C2 | PIPELINE_NAME_REQUIRED | Pipeline name is present, a string, and not blank |
-| C3 | SOURCE_SERVER_REQUIRED | Source server is present, a string, and not blank |
-| J1 | TASK_SELF_DEPENDENCY, TASK_UNKNOWN_DEPENDENCY, TASK_DEPENDENCY_CYCLE | Task dependency graph of each job is valid |
-| J2 | DUPLICATE_TASK_KEY | No duplicate `task_key`. Scope `per_job` (default) or `global` |
-| J3 | TASK_CONFIG | Job and task are mappings, `task_key` is not blank, `depends_on` is a list of `{task_key}`, at most one task type. No known task type is a warning (`no_task_type_severity`) |
+| ID | Name(s) | Checks | Evidence in the EDH pipeline code (enterprise-data-hub-dbx-de) |
+|---|---|---|---|
+| Y1 | YAML_SYNTAX | Every YAML file parses | |
+| Y2 | YAML_DUPLICATE_KEY | No key written twice in one mapping. Anchors, aliases and `<<` merges are allowed | YAML loaders silently keep the last key |
+| C1 | CDC_PRIMARY_KEY_REQUIRED | `cdc_load`, `api_cdc_load`, `file_based_cdc_load`: `cdcApplyChanges.primary_key` is a non-empty list of non-blank names | loaders read `cdcApplyChanges['primary_key']` |
+| C2 | PIPELINE_NAME_REQUIRED | `pipeline_name` present and not blank | metadata loader `required_columns` |
+| C3 | SOURCE_SERVER_REQUIRED | `source_server` is a non-empty list; each entry has a non-blank `server` | `required_columns`, source resolution |
+| C4 | REQUIRED_FIELDS | `domain`, `pipeline_process_type`, `layer_details` not blank; `target_server` non-empty list | `required_columns` |
+| C5 | PROCESS_TYPE_ALLOWED | `pipeline_process_type` is `full_load`, `cdc_load`, `api_ingestion`, `api_cdc_load` or `file_based_cdc_load` | dispatch in `dh_main_dlt.py` |
+| C6 | DUPLICATE_PIPELINE | `(domain, pipeline_name)` unique across contracts | metadata table primary key |
+| C7 | CDC_TYPE_VALID | `cdc_load`: `cdcApplyChanges.cdc_type` is 1 or 2 | `process_cdc_load` handles 1 and 2 |
+| J1 | TASK_SELF_DEPENDENCY, TASK_UNKNOWN_DEPENDENCY, TASK_DEPENDENCY_CYCLE | Task dependency graph of each job is valid | |
+| J2 | DUPLICATE_TASK_KEY | No duplicate `task_key`. Scope `per_job` (default) or `global` | |
+| J3 | TASK_CONFIG | Job and task are mappings, `task_key` not blank, `depends_on` is a list of `{task_key}`, at most one task type. No known task type is a warning | |
+| J4 | JOB_CONTRACT_REFERENCE | Notebook task `domain`/`layer`/`process_table` match a contract `(domain, layer_details, pipeline_name)`. **Warning** for now | `get_meta_config` selects contracts this way |
 
-**Placeholders (to confirm):** the repo has no data contracts yet, so the contract field names are placeholders
-(`pipeline.name`, `pipeline.process_type: CDC_LOAD`, `primary_key`, `source.server`), and contracts are expected as
-YAML/JSON under `data_contracts/`. Edit only the files in [validation/schemas/](validation/schemas/) to match
-the real format. Other mandatory fields and allowed values (for example process types) are not checked until
-they are confirmed.
+Contracts are read from `src/data_contracts/` (all `.yml`, `.yaml`, `.json`, nested). `*.odcs.yaml` files use a
+different format and are skipped (`--exclude` to change). Allowed values for `layer_details` are not checked: the
+code has no fixed list.
+
+**Baseline on the reference repo (read-only):** `main`: 359 contracts, 40 jobs, 0 errors, 22 J4 warnings.
+`stage`: fails J2 (2 duplicate task keys in `dh_finance_hub_daily_run_main_silver.yml`).
+
+### EDH validation sandbox
+
+[sandbox/edh-etl-bundle-validation/](sandbox/edh-etl-bundle-validation/) holds a copy of the EDH `databricks.yml` with
+only the bundle name changed (`edh-etl-bundle-validation`), plus synthetic sample jobs and contracts in the real format.
+CI job `validate-edh-sandbox` runs all offline rules on it. Tests inject faults into a copy of it. **Never deploy it.**
 
 **J2 scope:** precedence is `--j2-scope` flag > `J2_SCOPE` env var > `rules.json` (`J2.scope`) > `per_job`.
 In the workflow set the `j2_scope` input.
@@ -98,8 +110,11 @@ In the workflow set the `j2_scope` input.
 pip install -r validation/requirements.txt pytest
 python -m pytest -q validation                                   # unit tests
 python validation/check_yaml.py --root .
-python validation/check_contracts.py --contracts-path data_contracts
-python validation/check_job_graph.py --bundle-dir .              # offline job checks
+python validation/check_contracts.py --contracts-path src/data_contracts
+python validation/check_job_graph.py --bundle-dir . --contracts-path src/data_contracts   # offline job checks
+# against the EDH repo (read-only), or the sandbox:
+EDH_REFERENCE_REPO=../enterprise-data-hub-dbx-de python -m pytest -q validation -k reference
+python validation/check_job_graph.py --bundle-dir sandbox/edh-etl-bundle-validation --contracts-path sandbox/edh-etl-bundle-validation/src/data_contracts
 databricks bundle validate -t test -o json > bundle.json          # read-only; needs auth
 python validation/check_job_graph.py bundle.json                  # job checks after merge
 ```
@@ -125,7 +140,7 @@ jobs:
       - uses: AGCO-OneDigital/enterprise-data-hub-utilities-all/.github/actions/bundle-validation@v1.0.0
         with:
           target: test
-          contracts_path: data_contracts      # also: bundle_path, jobs_path, rules_file, j2_scope, yaml_exclude
+          contracts_path: src/data_contracts  # also: run_bundle_validate, bundle_path, jobs_path, rules_file, j2_scope, yaml_exclude
           databricks_host: ${{ secrets.DATABRICKS_HOST }}
           databricks_client_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
           databricks_client_secret: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
@@ -135,7 +150,7 @@ Pass `rules_file` to use the consuming repo's own rules. The tag must be created
 
 ### Manual settings (not changed by this repo)
 
-- Branch protection on `test`, `stage`, `main`: make the `validate` job of "Databricks Bundle Validation" (and `unit-tests`) a required status check.
+- Branch protection on `test`, `stage`, `main`: make the `validate`, `validate-edh-sandbox` and `unit-tests` jobs of "Databricks Bundle Validation" required status checks.
 - Check reviewers/secrets on the `edh-test`, `edh-stage`, `edh-prod` environments. Secrets are not available to fork PRs, so validate fails there.
 - If this repo is private, allow its actions to be used by other repos (Settings > Actions > General > Access).
 

@@ -1,7 +1,7 @@
 name: Bundle validation
 description: >
-  Fail-fast CI checks for a Databricks Asset Bundle repo: (1) YAML syntax and duplicate keys (Y1-Y2), (2) data contract rules (C1-C3),
-  (3) job rules on the job YAML (J1-J3), (4) `databricks bundle validate`,
+  Fail-fast CI checks for a Databricks Asset Bundle repo: (1) YAML syntax and duplicate keys (Y1-Y2), (2) data contract rules (C1-C7),
+  (3) job rules on the job YAML (J1-J4), (4) `databricks bundle validate`,
   (5) job rules again on the merged bundle JSON, which covers target overrides. Read-only: never deploys.
   Consume by pinning a tag: uses: AGCO-OneDigital/enterprise-data-hub-utilities-all/.github/actions/bundle-validation@<tag>
 
@@ -13,8 +13,11 @@ inputs:
     description: Directory containing databricks.yml
     default: "."
   contracts_path:
-    description: Directory containing data contract files, relative to the repo root
-    default: data_contracts
+    description: Directory containing data contract files, relative to the repo root (EDH layout)
+    default: src/data_contracts
+  run_bundle_validate:
+    description: "true to run steps 4-5 (databricks bundle validate, needs workspace auth); false for offline checks only"
+    default: "true"
   jobs_path:
     description: Directory with job YAML files, only used to name the file in annotations
     default: resources/jobs
@@ -29,14 +32,14 @@ inputs:
     description: "J2 duplicate task_key scope: per_job or global. Empty = value in rules file."
     default: ""
   databricks_host:
-    description: Workspace URL (from a GitHub variable/secret)
-    required: true
+    description: Workspace URL (from a GitHub variable/secret). Needed when run_bundle_validate is true.
+    default: ""
   databricks_client_id:
-    description: Service principal client id
-    required: true
+    description: Service principal client id. Needed when run_bundle_validate is true.
+    default: ""
   databricks_client_secret:
-    description: Service principal client secret (pass from a secret)
-    required: true
+    description: Service principal client secret (pass from a secret). Needed when run_bundle_validate is true.
+    default: ""
 
 runs:
   using: composite
@@ -61,7 +64,7 @@ runs:
         [ ${#args[@]} -eq 0 ] && args=(--exclude "")
         python "$TOOLS/check_yaml.py" --root . --rules "${RULES:-$TOOLS/rules.json}" "${args[@]}"
 
-    - name: "2/5 Data contract rules (C1-C3)"
+    - name: "2/5 Data contract rules (C1-C7)"
       shell: bash
       env:
         RULES: ${{ inputs.rules_file }}
@@ -70,19 +73,23 @@ runs:
       run: |
         python "$TOOLS/check_contracts.py" --contracts-path "$CONTRACTS" --rules "${RULES:-$TOOLS/rules.json}"
 
-    - name: "3/5 Job rules on job YAML (J1-J3, offline)"
+    - name: "3/5 Job rules on job YAML (J1-J4, offline)"
       shell: bash
       env:
         RULES: ${{ inputs.rules_file }}
         TOOLS: ${{ github.action_path }}/../../../validation
         BUNDLE_DIR: ${{ inputs.bundle_path }}
+        CONTRACTS: ${{ inputs.contracts_path }}
         J2_SCOPE: ${{ inputs.j2_scope }}
       run: |
-        python "$TOOLS/check_job_graph.py" --bundle-dir "$BUNDLE_DIR" --rules "${RULES:-$TOOLS/rules.json}"
+        python "$TOOLS/check_job_graph.py" --bundle-dir "$BUNDLE_DIR" --rules "${RULES:-$TOOLS/rules.json}" \
+          --contracts-path "$CONTRACTS"
 
     - uses: databricks/setup-cli@f4149eb6f0fc4dea80433c0bbdc4b543dbcb9848 # v1.31.0
+      if: inputs.run_bundle_validate == 'true'
 
     - name: "4/5 databricks bundle validate (read-only)"
+      if: inputs.run_bundle_validate == 'true'
       shell: bash
       working-directory: ${{ inputs.bundle_path }}
       env:
@@ -93,15 +100,17 @@ runs:
       run: |
         databricks bundle validate --target "$TARGET" -o json > "$RUNNER_TEMP/bundle.json"
 
-    - name: "5/5 Job rules on merged bundle (J1-J3, incl. target overrides)"
+    - name: "5/5 Job rules on merged bundle (J1-J4, incl. target overrides)"
+      if: inputs.run_bundle_validate == 'true'
       shell: bash
       env:
         RULES: ${{ inputs.rules_file }}
         TOOLS: ${{ github.action_path }}/../../../validation
         JOBS: ${{ inputs.jobs_path }}
+        CONTRACTS: ${{ inputs.contracts_path }}
         BUNDLE_DIR: ${{ inputs.bundle_path }}
         J2_SCOPE: ${{ inputs.j2_scope }}
       run: |
         python "$TOOLS/check_job_graph.py" "$RUNNER_TEMP/bundle.json" \
           --rules "${RULES:-$TOOLS/rules.json}" --jobs-dir "$BUNDLE_DIR/$JOBS" \
-          --default-file "$BUNDLE_DIR/databricks.yml"
+          --default-file "$BUNDLE_DIR/databricks.yml" --contracts-path "$CONTRACTS"
