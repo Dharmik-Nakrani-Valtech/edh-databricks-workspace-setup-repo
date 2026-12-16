@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Databricks job checks J1, J2, J3.
+"""Databricks job checks J1-J4.
 
 Two input modes, same rules:
   * YAML mode (offline, before `bundle validate`, exact file names):
@@ -16,6 +16,8 @@ Rules:
   J2 DUPLICATE_TASK_KEY, scope per_job (default) or global:
      --j2-scope > env J2_SCOPE > rules.json J2.scope > per_job
   J3 TASK_CONFIG: well-formed job/task/depends_on, non-blank task_key, at most one task type
+  J4 JOB_CONTRACT_REFERENCE (with --contracts-path): notebook task domain/layer/process_table
+     must match a contract (domain, layer_details, pipeline_name)
 
 JSON mode is stdlib only; YAML mode imports PyYAML via check_yaml. Exit 1 on errors, 2 on bad usage.
 """
@@ -148,6 +150,43 @@ def run_checks(jobs: List[JobDef], scope: str, report: Report, rules: Dict[str, 
     check_duplicates(jobs, scope, report)
 
 
+# ---------------------------------------------------------------- J4: job -> contract reference
+def check_contract_refs(jobs: List[JobDef], contracts: List[dict], report: Report) -> None:
+    """Notebook tasks pass domain/layer/process_table to the common notebooks, which select
+    contracts by (domain, layer_details, pipeline_name). A name with no contract loads nothing."""
+    s = lambda v: v.strip() if isinstance(v, str) else None  # noqa: E731
+    full = {(s(c.get("domain")), s(c.get("layer_details")), s(c.get("pipeline_name"))) for c in contracts}
+    pairs = {(d, l) for d, l, _ in full}
+    by_name: Dict[str, List[Tuple[str, str]]] = {}
+    for d, l, n in full:
+        by_name.setdefault(n, []).append((d, l))
+    for job in jobs:
+        tasks = job.body.get("tasks") if isinstance(job.body, dict) else None
+        for t in tasks if isinstance(tasks, list) else []:
+            nb = t.get("notebook_task") if isinstance(t, dict) else None
+            bp = nb.get("base_parameters") if isinstance(nb, dict) else None
+            if not isinstance(bp, dict) or not {"domain", "layer", "process_table"} <= set(bp):
+                continue
+            domain, layer, pt = (str(bp[k]).strip() for k in ("domain", "layer", "process_table"))
+            if "${" in domain + layer + pt:
+                continue  # resolved at deploy time; cannot be checked offline
+            names = [n.strip() for n in pt.split(",") if n.strip()]
+            add = lambda msg: report.add("J4", "JOB_CONTRACT_REFERENCE", job.file, msg,  # noqa: E731
+                                         job=job.key, task=t.get("task_key"))
+            if not names:
+                if (domain, layer) not in pairs:
+                    add(f"No contract has domain '{domain}' and layer_details '{layer}', so this task loads nothing.")
+                continue
+            for n in names:
+                if (domain, layer, n) in full:
+                    continue
+                hint = by_name.get(n)
+                where = (" A contract with this pipeline_name exists for " +
+                         ", ".join(f"domain '{d}' / layer '{l}'" for d, l in sorted(hint)) + ".") if hint else ""
+                add(f"process_table '{n}' has no contract with domain '{domain}', layer_details '{layer}' "
+                    f"and pipeline_name '{n}'.{where}")
+
+
 # ---------------------------------------------------------------- inputs
 def jobs_from_yaml(bundle_dir: str, report: Report) -> Tuple[List[JobDef], List[str]]:
     import yaml
@@ -206,13 +245,16 @@ def jobs_from_json(path: str, jobs_dir: str, default_file: str) -> List[JobDef]:
 
 def main(argv: Optional[List[str]] = None) -> int:
     here = os.path.dirname(os.path.abspath(__file__))
-    ap = argparse.ArgumentParser(description="Databricks job checks J1-J3")
+    ap = argparse.ArgumentParser(description="Databricks job checks J1-J4")
     ap.add_argument("bundle_json", nargs="?", help="Output of `bundle validate -o json`, or - for stdin")
     ap.add_argument("--bundle-dir", help="YAML mode: directory containing databricks.yml")
     ap.add_argument("--rules", default=os.path.join(here, "rules.json"))
     ap.add_argument("--jobs-dir", default="resources/jobs")
     ap.add_argument("--default-file", default="databricks.yml")
     ap.add_argument("--j2-scope", choices=["per_job", "global"])
+    ap.add_argument("--contracts-path", help="Enables J4: directory with data contracts")
+    ap.add_argument("--contract-exclude", action="append", default=None,
+                    help="Glob of contracts to skip for J4 (default: *.odcs.yaml)")
     a = ap.parse_args(argv)
     if bool(a.bundle_json) == bool(a.bundle_dir):
         ap.print_usage()
@@ -236,6 +278,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         jobs = jobs_from_json(a.bundle_json, a.jobs_dir, a.default_file)
         files = [j.file for j in jobs]
     run_checks(jobs, scope, report, rules)
+    if a.contracts_path and rules.get("J4", {}).get("enabled", True):
+        from check_contracts import find_contracts, load_contract_records
+        contracts = load_contract_records(find_contracts(a.contracts_path, a.contract_exclude))
+        check_contract_refs(jobs, contracts, report)
+        print(f"Contracts indexed for J4: {len(contracts)}")
     print(f"Jobs checked: {len(jobs)}")
     return report.finish(files)
 
