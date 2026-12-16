@@ -23,6 +23,7 @@ sync:
     - "**/__pycache__/**"
     - .github/**
     - "*.md"
+    - sandbox/**
 
 resources:
   apps:

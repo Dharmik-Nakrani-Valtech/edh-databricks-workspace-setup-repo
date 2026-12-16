@@ -1,0 +1,36 @@
+# Synthetic sample contract (real field names and layout). Validation sandbox only.
+id:
+spark_function: '{}'
+domain: finance
+version: 1.0.0
+status: active
+pipeline_process_type : full_load
+physicalType: table
+pipeline_name : sample_finance_cost_centers_silver
+created_by: EDH
+updated_by: EDH
+layer_details: bronze_to_silver
+task_name: NA
+dq_check: {}
+process_transform_column: {}
+processed_data_governance : {}
+cdcApplyChanges : '{}'
+
+target_server:
+  - server: databricks-silver
+    catalog: silver_layer_$env
+    schema: finance_hub
+    targetPhysicalName: sample_cost_centers
+
+source_server:
+  - server: databricks-bronze
+    type: table
+    catalog: bronze_layer_$env
+    schema: sample_source
+    tablename: COST_CENTERS
+    temp_table_name : SAMPLE_COST_CENTERS
+
+sql_transformation:
+  - result_table: sample_cost_centers
+    sql: |
+      SELECT cost_center_id, cost_center_name FROM SAMPLE_COST_CENTERS
