@@ -1,5 +1,0 @@
-pipeline:
-  name: orders
-  process_type: CDC_LOAD
-source:
-  server: srv1

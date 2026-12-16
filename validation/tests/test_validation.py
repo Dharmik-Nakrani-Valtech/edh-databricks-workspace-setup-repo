@@ -1,4 +1,6 @@
-"""Tests for the CI validation rules. Numbered TEST n refer to the review checklist."""
+"""Tests for the CI validation rules. Numbered TEST n refer to the review checklist.
+
+Contract tests use the real EDH contract format (enterprise-data-hub-dbx-de)."""
 import json
 import os
 import shutil
@@ -224,75 +226,153 @@ def test_disabled_rule_is_skipped(tmp_path, capsys):
     assert rc == 0
 
 
-# ------------------------------------------------------------------ contracts
-VALID_CDC = "pipeline:\n  name: orders\n  process_type: CDC_LOAD\nprimary_key: [order_id]\nsource:\n  server: srv1\n"
+# ------------------------------------------------------------------ contracts (real EDH format)
+import copy  # noqa: E402
+
+import yaml  # noqa: E402
+
+BASE = {
+    "id": None, "spark_function": "{}", "domain": "finance", "version": "1.0.0", "status": "active",
+    "pipeline_process_type": "cdc_load", "physicalType": "table", "pipeline_name": "finance_gl_accounts_silver",
+    "created_by": "EDH", "updated_by": "EDH", "layer_details": "bronze_to_silver", "task_name": "NA",
+    "dq_check": {}, "process_transform_column": {}, "processed_data_governance": {},
+    "cdcApplyChanges": {"primary_key": ["account_id", "company_code"], "cdc_type": 1},
+    "target_server": [{"server": "databricks-silver", "catalog": "silver_layer_$env", "schema": "finance_hub",
+                       "targetPhysicalName": "gl_accounts"}],
+    "source_server": [{"server": "databricks-bronze", "type": "table", "catalog": "bronze_layer_$env",
+                       "schema": "src", "tablename": "GL_ACCOUNTS", "temp_table_name": "GL"}],
+    "sql_transformation": [{"result_table": "gl_accounts", "sql": "SELECT * FROM GL"}],
+}
+DELETE = object()
+
+
+def make_contract(tmp_path, name="c.yaml", **changes):
+    """Write BASE with changes. Dotted keys reach into cdcApplyChanges; DELETE removes a key."""
+    d = copy.deepcopy(BASE)
+    for key, val in changes.items():
+        target, k = (d["cdcApplyChanges"], key.split("__", 1)[1]) if key.startswith("cdc__") else (d, key)
+        if val is DELETE:
+            target.pop(k, None)
+        else:
+            target[k] = val
+    p = tmp_path / "contracts" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(yaml.safe_dump(d, sort_keys=False))
+    return p
 
 
 @needs_cjs
-def test_08_cdc_with_primary_key_passes(tmp_path, capsys):
-    contract(tmp_path, "orders.yml", VALID_CDC)
+def test_08_valid_cdc_contract_passes(tmp_path, capsys):
+    make_contract(tmp_path)
     rc, out = contracts(tmp_path / "contracts", capsys)
     assert rc == 0, out
 
 
 @needs_cjs
-@pytest.mark.parametrize("pk", ["", "primary_key:\n", "primary_key: []\n", "primary_key: ['  ']\n",
-                                "primary_key: order_id\n", "primary_key: [{col: id}]\n"])
-def test_07_cdc_without_valid_primary_key_fails(tmp_path, capsys, pk):
-    contract(tmp_path, "orders.yml", f"pipeline:\n  name: orders\n  process_type: CDC_LOAD\n{pk}source:\n  server: s\n")
+@pytest.mark.parametrize("ptype", ["cdc_load", "api_cdc_load", "file_based_cdc_load"])
+@pytest.mark.parametrize("change", [
+    {"cdcApplyChanges": DELETE}, {"cdcApplyChanges": None}, {"cdcApplyChanges": "{}"}, {"cdcApplyChanges": {}},
+    {"cdc__primary_key": DELETE}, {"cdc__primary_key": None}, {"cdc__primary_key": []}, {"cdc__primary_key": ["  "]},
+    {"cdc__primary_key": "account_id"}, {"cdc__primary_key": [{"col": "id"}]}])
+def test_07_cdc_without_valid_primary_key_fails(tmp_path, capsys, ptype, change):
+    make_contract(tmp_path, pipeline_process_type=ptype, **change)
     rc, out = contracts(tmp_path / "contracts", capsys)
-    assert rc == 1 and "CDC_PRIMARY_KEY_REQUIRED" in out and "orders.yml" in out
+    assert rc == 1 and "C1 CDC_PRIMARY_KEY_REQUIRED" in out, out
 
 
 @needs_cjs
-def test_17_non_cdc_without_primary_key_passes(tmp_path, capsys):
-    contract(tmp_path, "c.yml", "pipeline:\n  name: c\n  process_type: FULL_LOAD\nsource:\n  server: s\n")
+@pytest.mark.parametrize("cdc", ["{}", {}, {"primary_key": None, "cdc_type": None}])
+def test_17_full_load_without_primary_key_passes(tmp_path, capsys, cdc):
+    make_contract(tmp_path, pipeline_process_type="full_load", cdcApplyChanges=cdc)
     rc, out = contracts(tmp_path / "contracts", capsys)
     assert rc == 0, out
 
 
 @needs_cjs
-@pytest.mark.parametrize("name", ["", "name:\n", "name: ''\n", "name: 42\n"])
-def test_09_missing_pipeline_name_fails(tmp_path, capsys, name):
-    contract(tmp_path, "c.yml", f"pipeline:\n  {name}  process_type: FULL_LOAD\nsource:\n  server: s\n")
+@pytest.mark.parametrize("val", [DELETE, None, "", "   ", 42])
+def test_09_18_pipeline_name_required(tmp_path, capsys, val):
+    make_contract(tmp_path, pipeline_name=val)
     rc, out = contracts(tmp_path / "contracts", capsys)
-    assert rc == 1 and "PIPELINE_NAME_REQUIRED" in out
+    assert rc == 1 and "C2 PIPELINE_NAME_REQUIRED" in out
 
 
 @needs_cjs
-@pytest.mark.parametrize("src", ["", "source: {}\n", "source:\n  server:\n", "source:\n  server: ''\n", "source: srv1\n"])
-def test_10_missing_source_server_fails(tmp_path, capsys, src):
-    contract(tmp_path, "c.yml", f"pipeline:\n  name: c\n  process_type: FULL_LOAD\n{src}")
+@pytest.mark.parametrize("val", [DELETE, None, [], "databricks-bronze", [{"type": "table"}], [{"server": " "}], ["x"]])
+def test_10_source_server_required(tmp_path, capsys, val):
+    make_contract(tmp_path, source_server=val)
     rc, out = contracts(tmp_path / "contracts", capsys)
-    assert rc == 1 and "SOURCE_SERVER_REQUIRED" in out
+    assert rc == 1 and "C3 SOURCE_SERVER_REQUIRED" in out
 
 
 @needs_cjs
-def test_18_whitespace_only_mandatory_field_fails(tmp_path, capsys):
-    contract(tmp_path, "c.yml", "pipeline:\n  name: '   '\n  process_type: FULL_LOAD\nsource:\n  server: \"\\t\"\n")
+@pytest.mark.parametrize("field,val", [("domain", DELETE), ("domain", " "), ("layer_details", DELETE),
+                                       ("layer_details", ""), ("target_server", DELETE), ("target_server", []),
+                                       ("pipeline_process_type", DELETE)])
+def test_c4_required_fields(tmp_path, capsys, field, val):
+    make_contract(tmp_path, **{field: val})
     rc, out = contracts(tmp_path / "contracts", capsys)
-    assert rc == 1 and "PIPELINE_NAME_REQUIRED" in out and "SOURCE_SERVER_REQUIRED" in out
+    assert rc == 1 and "C4 REQUIRED_FIELDS" in out
+
+
+@needs_cjs
+@pytest.mark.parametrize("val", ["CDC_LOAD", "cdc", "incremental", "full load"])
+def test_c5_unknown_process_type_fails(tmp_path, capsys, val):
+    make_contract(tmp_path, pipeline_process_type=val)
+    rc, out = contracts(tmp_path / "contracts", capsys)
+    assert rc == 1 and "C5 PROCESS_TYPE_ALLOWED" in out
+
+
+@needs_cjs
+@pytest.mark.parametrize("val,ok", [(1, True), (2, True), (DELETE, False), (None, False), (3, False), ("1", False)])
+def test_c7_cdc_type(tmp_path, capsys, val, ok):
+    make_contract(tmp_path, cdc__cdc_type=val)
+    rc, out = contracts(tmp_path / "contracts", capsys)
+    assert (rc == 0) == ok and (("C7 CDC_TYPE_VALID" in out) != ok), out
+
+
+@needs_cjs
+def test_c7_not_required_for_api_cdc(tmp_path, capsys):
+    make_contract(tmp_path, pipeline_process_type="api_cdc_load", cdc__cdc_type=DELETE)
+    assert contracts(tmp_path / "contracts", capsys)[0] == 0
+
+
+@needs_cjs
+def test_c6_duplicate_pipeline(tmp_path, capsys):
+    make_contract(tmp_path, "a/one.yaml")
+    make_contract(tmp_path, "b/two.yaml")
+    rc, out = contracts(tmp_path / "contracts", capsys)
+    assert rc == 1 and out.count("C6 DUPLICATE_PIPELINE") >= 2 and "one.yaml" in out and "two.yaml" in out
+    make_contract(tmp_path, "b/two.yaml", domain="sales")  # same name, other domain: allowed
+    assert contracts(tmp_path / "contracts", capsys)[0] == 0
 
 
 @needs_cjs
 def test_16_optional_fields_omitted_pass(tmp_path, capsys):
-    # Only the fields the rules require; no description, owner, tags, primary_key (non-CDC).
-    contract(tmp_path, "min.yml", "pipeline: {name: m}\nsource: {server: s}\n")
+    make_contract(tmp_path, id=DELETE, spark_function=DELETE, dq_check=DELETE, task_name=DELETE,
+                  process_transform_column=DELETE, processed_data_governance=DELETE, sql_transformation=DELETE,
+                  physicalType=DELETE, created_by=DELETE, updated_by=DELETE, version=DELETE)
     rc, out = contracts(tmp_path / "contracts", capsys)
     assert rc == 0, out
 
 
 @needs_cjs
+def test_odcs_files_excluded_by_default(tmp_path, capsys):
+    make_contract(tmp_path)
+    p = tmp_path / "contracts" / "x.odcs.yaml"
+    p.write_text("apiVersion: v3\nkind: DataContract\ndataProduct: x\n")
+    rc, out = contracts(tmp_path / "contracts", capsys)
+    assert rc == 0 and "Files checked: 1" in out
+
+
+@needs_cjs
 def test_13_14_multiple_files_nested(tmp_path, capsys):
-    contract(tmp_path, "a/orders.yml", VALID_CDC)
-    contract(tmp_path, "b/deep/c.json", json.dumps({"pipeline": {"name": "c"}, "source": {"server": "s"}}))
+    make_contract(tmp_path, "a/one.yaml")
+    make_contract(tmp_path, "b/deep/two.yaml", pipeline_name="p2", pipeline_process_type="full_load", cdcApplyChanges="{}")
     rc, out = contracts(tmp_path / "contracts", capsys)
     assert rc == 0 and "Files checked: 2" in out, out
-    contract(tmp_path, "b/bad.yml", "pipeline:\n  process_type: CDC_LOAD\nsource: {server: s}\n")
+    make_contract(tmp_path, "b/bad.yaml", pipeline_name="p3", source_server=[])
     rc, out = contracts(tmp_path / "contracts", capsys)
-    assert rc == 1
-    assert "Files checked: 3" in out and "Passed: 2" in out and "Failed: 1" in out
-    assert "PIPELINE_NAME_REQUIRED" in out and "CDC_PRIMARY_KEY_REQUIRED" in out and "Errors found: 2" in out
+    assert rc == 1 and "Files checked: 3" in out and "Passed: 2" in out and "Failed: 1" in out
 
 
 @needs_cjs
@@ -302,17 +382,111 @@ def test_contract_rule_as_warning(tmp_path, capsys):
     p = tmp_path / "rules.json"
     p.write_text(json.dumps(rules))
     shutil.copytree(os.path.join(VDIR, "schemas"), tmp_path / "schemas")
-    rc, out = contracts(os.path.join(FIX, "contracts", "C2"), capsys, str(p))
+    make_contract(tmp_path, pipeline_name="")
+    rc, out = contracts(tmp_path / "contracts", capsys, str(p))
     assert rc == 0 and "::warning file=" in out and "PIPELINE_NAME_REQUIRED" in out
 
 
+# ------------------------------------------------------------------ sandbox bundle (real structure) + J4
+SANDBOX = os.path.join(os.path.dirname(VDIR), "sandbox", "edh-etl-bundle-validation")
+
+
+@pytest.fixture
+def sandbox(tmp_path):
+    dest = tmp_path / "sb"
+    shutil.copytree(SANDBOX, dest)
+    return dest
+
+
+def run_sandbox(sb, capsys):
+    rc = check_job_graph.main(["--bundle-dir", str(sb), "--rules", RULES,
+                               "--contracts-path", str(sb / "src" / "data_contracts")])
+    return rc, capsys.readouterr().out
+
+
+def test_sandbox_bundle_name_is_not_the_real_one():
+    text = open(os.path.join(SANDBOX, "databricks.yml")).read()
+    assert "name: edh-etl-bundle-validation" in text and "name: edh-etl-bundle\n" not in text
+
+
 @needs_cjs
-@pytest.mark.parametrize("d,rule", [("C1", "CDC_PRIMARY_KEY_REQUIRED"), ("C2", "PIPELINE_NAME_REQUIRED"),
-                                    ("C3", "SOURCE_SERVER_REQUIRED")])
-def test_contract_fixture_dirs(capsys, d, rule):
-    assert contracts(os.path.join(FIX, "contracts", "pass"), capsys)[0] == 0
-    rc, out = contracts(os.path.join(FIX, "contracts", d), capsys)
-    assert rc == 1 and rule in out
+def test_sandbox_passes_all_checks(sandbox, capsys):
+    rc, out = run_sandbox(sandbox, capsys)
+    assert rc == 0 and "Warnings: 0" in out, out
+    rc, out = contracts(sandbox / "src" / "data_contracts", capsys)
+    assert rc == 0, out
+    rc = check_yaml.main(["--root", str(sandbox), "--rules", RULES])
+    assert rc == 0
+
+
+def test_sandbox_fault_self_dependency(sandbox, capsys):
+    f = sandbox / "resources/jobs/sample_finance_hub_daily_run_main_silver.yml"
+    f.write_text(f.read_text().replace('task_key: "sample_finance_gl_accounts_silver"\n          notebook_task',
+                                       'task_key: "sample_finance_cost_centers_silver"\n          notebook_task', 0)
+                 .replace('            - task_key: "sample_finance_gl_accounts_silver"',
+                          '            - task_key: "sample_finance_cost_centers_silver"'))
+    rc, out = run_sandbox(sandbox, capsys)
+    assert rc == 1 and "TASK_SELF_DEPENDENCY" in out and "sample_finance_hub_daily_run_main_silver.yml" in out
+
+
+def test_sandbox_fault_duplicate_task_key(sandbox, capsys):
+    f = sandbox / "resources/jobs/sample_finance_hub_daily_run_main_silver.yml"
+    t = f.read_text()
+    f.write_text(t.replace('- task_key: "sample_finance_cost_centers_silver"', '- task_key: "sample_finance_gl_accounts_silver"'))
+    rc, out = run_sandbox(sandbox, capsys)
+    assert rc == 1 and "DUPLICATE_TASK_KEY" in out
+
+
+def test_j4_missing_contract_is_warning(sandbox, capsys):
+    (sandbox / "src/data_contracts/finance/gold_layer_contracts/sample_gl_summary.yaml").unlink()
+    rc, out = run_sandbox(sandbox, capsys)
+    assert rc == 0 and "J4 JOB_CONTRACT_REFERENCE" in out and "sample_finance_gl_summary_gold" in out
+    assert "Warnings: 1" in out
+
+
+def test_j4_hint_for_wrong_layer(sandbox, capsys):
+    f = sandbox / "resources/jobs/sample_finance_hub_daily_run_main_gold.yml"
+    f.write_text(f.read_text().replace('layer: "silver_to_gold"', 'layer: "bronze_to_silver"'))
+    rc, out = run_sandbox(sandbox, capsys)
+    assert "J4 JOB_CONTRACT_REFERENCE" in out and "exists for domain 'finance' / layer 'silver_to_gold'" in out
+
+
+def test_j4_comma_separated_process_table(sandbox, capsys):
+    f = sandbox / "resources/jobs/sample_finance_hub_daily_run_main_silver.yml"
+    f.write_text(f.read_text().replace('process_table: "sample_finance_gl_accounts_silver"',
+                                       'process_table: "sample_finance_gl_accounts_silver, sample_finance_cost_centers_silver"'))
+    assert run_sandbox(sandbox, capsys)[0] == 0
+    f.write_text(f.read_text().replace(", sample_finance_cost_centers_silver", ", nope_silver"))
+    rc, out = run_sandbox(sandbox, capsys)
+    assert "process_table 'nope_silver'" in out
+
+
+def test_j4_error_when_configured(sandbox, capsys, tmp_path):
+    rules = json.load(open(RULES))
+    rules["rules"]["J4"]["severity"] = "error"
+    p = tmp_path / "rules.json"
+    p.write_text(json.dumps(rules))
+    (sandbox / "src/data_contracts/finance/gold_layer_contracts/sample_gl_summary.yaml").unlink()
+    rc = check_job_graph.main(["--bundle-dir", str(sandbox), "--rules", str(p),
+                               "--contracts-path", str(sandbox / "src/data_contracts")])
+    assert rc == 1
+
+
+# ------------------------------------------------------------------ regression on the real reference repo (read-only)
+REF = os.environ.get("EDH_REFERENCE_REPO", os.path.join(os.path.dirname(os.path.dirname(VDIR)), "enterprise-data-hub-dbx-de"))
+needs_ref = pytest.mark.skipif(not os.path.isfile(os.path.join(REF, "databricks.yml")),
+                               reason="reference repo not available (set EDH_REFERENCE_REPO)")
+
+
+@needs_ref
+@needs_cjs
+def test_reference_repo_has_no_false_positives(capsys):
+    assert contracts(os.path.join(REF, "src", "data_contracts"), capsys)[0] == 0
+    rc = check_job_graph.main(["--bundle-dir", REF, "--rules", RULES,
+                               "--contracts-path", os.path.join(REF, "src", "data_contracts")])
+    out = capsys.readouterr().out
+    assert rc == 0 and "Errors found: 0" in out, out
+    assert check_yaml.main(["--root", REF, "--rules", RULES]) == 0
 
 
 # ------------------------------------------------------------------ YAML syntax / duplicates
