@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Field names and values taken from enterprise-data-hub-dbx-de contracts and pipeline code. pipeline_name is in the metadata loader required_columns and primary key.",
+  "required": [
+    "pipeline_name"
+  ],
+  "properties": {
+    "pipeline_name": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

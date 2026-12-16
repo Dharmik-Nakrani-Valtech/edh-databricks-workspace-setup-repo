@@ -1,19 +1,33 @@
 {
-  "_comment": "Single place to enable/disable rules and set severity (error|warning). Warnings never fail the run.",
+  "_comment": "Single place to enable/disable rules and set severity (error|warning). Warnings never fail the run. Contract rules use the field names of enterprise-data-hub-dbx-de; evidence per rule is in README.md.",
   "rules": {
     "Y1": {"enabled": true, "severity": "error",
            "description": "YAML_SYNTAX: every YAML file parses"},
     "Y2": {"enabled": true, "severity": "error",
            "description": "YAML_DUPLICATE_KEY: no duplicate keys in one mapping (YAML merge keys '<<' are allowed)"},
-    "C1": {"enabled": true, "severity": "error", "schema": "schemas/C1-cdc-requires-primary-key.schema.json",
+
+    "C1": {"enabled": true, "severity": "error", "schema": "schemas/C1-cdc-primary-key.schema.json",
            "name": "CDC_PRIMARY_KEY_REQUIRED",
-           "description": "CDC pipeline requires at least one valid (non-blank) primary key"},
-    "C2": {"enabled": true, "severity": "error", "schema": "schemas/C2-pipeline-name-required.schema.json",
+           "description": "CDC pipelines (cdc_load, api_cdc_load, file_based_cdc_load) need cdcApplyChanges.primary_key as a non-empty list of non-blank column names"},
+    "C2": {"enabled": true, "severity": "error", "schema": "schemas/C2-pipeline-name.schema.json",
            "name": "PIPELINE_NAME_REQUIRED",
-           "description": "Pipeline name is required and must not be blank"},
-    "C3": {"enabled": true, "severity": "error", "schema": "schemas/C3-source-server-required.schema.json",
+           "description": "pipeline_name is required and must not be blank"},
+    "C3": {"enabled": true, "severity": "error", "schema": "schemas/C3-source-server.schema.json",
            "name": "SOURCE_SERVER_REQUIRED",
-           "description": "Source server is required and must not be blank"},
+           "description": "source_server must be a non-empty list, and every entry needs a non-blank 'server'"},
+    "C4": {"enabled": true, "severity": "error", "schema": "schemas/C4-required-fields.schema.json",
+           "name": "REQUIRED_FIELDS",
+           "description": "domain, pipeline_process_type and layer_details must be non-blank and target_server a non-empty list"},
+    "C5": {"enabled": true, "severity": "error", "schema": "schemas/C5-process-type.schema.json",
+           "name": "PROCESS_TYPE_ALLOWED",
+           "description": "pipeline_process_type must be one the pipeline code handles: full_load, cdc_load, api_ingestion, api_cdc_load, file_based_cdc_load"},
+    "C6": {"enabled": true, "severity": "error",
+           "name": "DUPLICATE_PIPELINE",
+           "description": "(domain, pipeline_name) must be unique across contracts"},
+    "C7": {"enabled": true, "severity": "error", "schema": "schemas/C7-cdc-type.schema.json",
+           "name": "CDC_TYPE_VALID",
+           "description": "cdc_load contracts need cdcApplyChanges.cdc_type set to 1 or 2"},
+
     "J1": {"enabled": true, "severity": "error",
            "description": "TASK_SELF_DEPENDENCY, TASK_UNKNOWN_DEPENDENCY, TASK_DEPENDENCY_CYCLE"},
     "J2": {"enabled": true, "severity": "error", "scope": "per_job",
@@ -24,6 +38,9 @@
            "task_types": ["notebook_task", "spark_python_task", "python_wheel_task", "spark_jar_task",
                           "spark_submit_task", "sql_task", "pipeline_task", "run_job_task", "dbt_task",
                           "condition_task", "for_each_task", "clean_rooms_notebook_task", "dashboard_task",
-                          "power_bi_task", "gen_ai_compute_task"]}
+                          "power_bi_task", "gen_ai_compute_task"]},
+    "J4": {"enabled": true, "severity": "warning",
+           "name": "JOB_CONTRACT_REFERENCE",
+           "description": "Notebook tasks with base_parameters domain, layer and process_table must match a contract (domain, layer_details, pipeline_name)"}
   }
 }
