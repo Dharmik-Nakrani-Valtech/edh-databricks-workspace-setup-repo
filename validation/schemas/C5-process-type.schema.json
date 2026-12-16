@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Field names and values taken from enterprise-data-hub-dbx-de contracts and pipeline code. Values dispatched in src/transformers/dh_main_dlt.py; anything else is not processed.",
+  "properties": {
+    "pipeline_process_type": {
+      "enum": [
+        "full_load",
+        "cdc_load",
+        "api_ingestion",
+        "api_cdc_load",
+        "file_based_cdc_load"
+      ]
+    }
+  }
+}

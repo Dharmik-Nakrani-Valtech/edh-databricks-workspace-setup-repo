@@ -1,0 +1,22 @@
+resources:
+  clusters:
+    edh_shared_cluster:
+      cluster_name: "edh-shared-cluster-${var.environment}"
+      spark_version: "16.4.x-scala2.12"
+      node_type_id: ${var.cluster_node_type}
+      driver_node_type_id: ${var.cluster_node_type}
+      
+      autoscale:
+        min_workers: 1
+        max_workers: 8
+      
+      # Note: auto_termination_minutes not supported in current DAB version
+      # Set via Databricks UI after cluster creation
+      enable_elastic_disk: true
+      
+      custom_tags:
+        Environment: ${var.environment}
+        DeployedBy: "databricks-asset-bundles"
+        Project: "edh-demo"
+        Team: "data-engineering"
+        ClusterType: "shared"

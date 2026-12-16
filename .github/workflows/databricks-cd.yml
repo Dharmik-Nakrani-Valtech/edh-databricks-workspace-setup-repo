@@ -9,19 +9,47 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+
+  # Gate: the same checks as CI must pass before any deploy job runs.
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_ACCOUNT_ID: ${{ secrets.DATABRICKS_ACCOUNT_ID }}
+      BUNDLE_VAR_google_service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Select target
+        id: target
+        run: |
+          case "${{ github.ref_name }}" in
+            test) echo "name=test" >> "$GITHUB_OUTPUT" ;;
+            stage) echo "name=edh-stage" >> "$GITHUB_OUTPUT" ;;
+            main) echo "name=edh-prod" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unsupported branch"; exit 1 ;;
+          esac
+      - uses: ./.github/actions/bundle-validation
+        with:
+          target: ${{ steps.target.outputs.name }}
+          databricks_host: ${{ secrets.DATABRICKS_HOST }}
+          databricks_client_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          databricks_client_secret: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
 
   deploy-test:
     if: github.ref_name == 'test'
+    needs: validate
 
     runs-on: ubuntu-latest
 
     environment: edh-test
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: databricks/setup-cli@main
+      - uses: databricks/setup-cli@f4149eb6f0fc4dea80433c0bbdc4b543dbcb9848 # v1.31.0
 
       - name: Create SQL Warehouse
         env:
@@ -59,15 +87,16 @@ jobs:
   deploy-stage:
 
     if: github.ref_name == 'stage'
+    needs: validate
 
     runs-on: ubuntu-latest
 
     environment: edh-stage
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: databricks/setup-cli@main
+      - uses: databricks/setup-cli@f4149eb6f0fc4dea80433c0bbdc4b543dbcb9848 # v1.31.0
 
       - name: Create SQL Warehouse
         env:
@@ -105,15 +134,16 @@ jobs:
   deploy-prod:
 
     if: github.ref_name == 'main'
+    needs: validate
 
     runs-on: ubuntu-latest
 
     environment: edh-prod
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: databricks/setup-cli@main
+      - uses: databricks/setup-cli@f4149eb6f0fc4dea80433c0bbdc4b543dbcb9848 # v1.31.0
 
       - name: Create SQL Warehouse
         env:

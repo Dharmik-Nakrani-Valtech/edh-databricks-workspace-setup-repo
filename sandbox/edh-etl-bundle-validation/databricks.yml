@@ -1,0 +1,108 @@
+# VALIDATION SANDBOX - DO NOT DEPLOY.
+# Copy of enterprise-data-hub-dbx-de/databricks.yml with only bundle.name changed
+# (edh-etl-bundle -> edh-etl-bundle-validation). Used to run the CI validation rules and,
+# optionally, a read-only `databricks bundle validate` on a bundle with the real structure.
+# Deploying it would create a second set of jobs. Jobs and contracts here are synthetic samples.
+bundle:
+  name: edh-etl-bundle-validation
+
+variables:
+  environment:
+    description: "Environment name"
+  permissions:
+    description: "Permission per environment"
+  pause_status:
+    description: "Control Job Schedule activation"
+    default: "PAUSED"  
+  cluster_node_type:
+    description: "GCP node type for compute"
+    default: "n1-standard-4"
+  num_workers:
+    description: "Number of workers for the cluster"
+    default: 1
+  sql_warehouse_id:
+    description: "Set an universal sql warehouse"
+  job_cluster_policy_id:
+    description: "Cluster policy ID for job clusters to restrict usage"
+  
+  # Node type variables for different compute requirements
+  node_type_xtra_small:
+    description: "Extra small - CPU/Memory optimized, Photon not supported"
+    default: "n1-standard-2"  # 2 vCPUs, 7.5 GB RAM, No Photon
+  
+  node_type_small:
+    description: "Small - CPU/Memory optimized, Photon supported"
+    default: "c2-standard-4"  # 4 vCPUs, 16 GB RAM, Photon supported, CPU optimized
+  
+  node_type_medium:
+    description: "Medium - Memory and CPU optimized, Photon supported"
+    default: "n2-highmem-4"  # 4 vCPUs, 32 GB RAM, Photon supported, Memory optimized
+  
+  node_type_large:
+    description: "Large - Memory optimized, Photon supported"
+    default: "n2-highmem-8"  # 8 vCPUs, 64 GB RAM, Photon supported, Memory optimized
+  
+  node_type_extra_large:
+    description: "Extra large - Memory and CPU optimized, Photon supported"
+    default: "c2-standard-16"  # 16 vCPUs, 64 GB RAM, Photon supported, CPU+Memory optimized
+
+  support_mail:
+    description: "Support mail"
+
+include:
+  - resources/jobs/*.yml
+  - infras/clusters/*.yml
+
+targets:
+  edh-test:
+    mode: production
+    variables:
+      environment: "test"
+      cluster_node_type: "n1-standard-4"
+      num_workers: 1
+      job_cluster_policy_id: "000E1D0E0B613967"
+      sql_warehouse_id : "69f14dc8468ed9ef"
+      pause_status: "PAUSED"
+      permissions:
+        - group_name: "AAD_SSO_Databricks_Developers_AT"
+          level: "CAN_MANAGE_RUN"
+        - group_name: "AAD_SSO_Databricks_Developer"
+          level: "CAN_MANAGE_RUN"
+      support_mail:
+        - "DL_Databricks-EDH-Support@agcocorp.com"
+
+  edh-stage:
+    mode: production
+    variables:
+      environment: "staging"
+      cluster_node_type: "n1-standard-4"
+      num_workers: 1
+      job_cluster_policy_id: "YOUR_STAGE_JOB_POLICY_ID"
+      sql_warehouse_id : "a4e38ddc5d2223a4"
+      pause_status: "UNPAUSED"
+      permissions:
+        - group_name: "AAD_SSO_Databricks_Developers_AT"
+          level: "CAN_MANAGE_RUN"
+        - group_name: "AAD_SSO_Databricks_Developer"
+          level: "CAN_MANAGE_RUN"
+      support_mail:
+        - "DL_Databricks-EDH-Support@agcocorp.com"
+
+  edh-prod:
+    mode: production
+    variables:
+      environment: "prod"
+      cluster_node_type: "n1-standard-8"
+      num_workers: 2
+      job_cluster_policy_id: "YOUR_PROD_JOB_POLICY_ID"
+      sql_warehouse_id : "cccb826262bf61d4"
+      pause_status: "UNPAUSED"
+      permissions:
+        - group_name: "AAD_SSO_Databricks_Developers_AT"
+          level: "CAN_MANAGE_RUN"
+        - group_name: "AAD_SSO_Databricks_Developer"
+          level: "CAN_MANAGE_RUN"
+
+      support_mail:
+        - "DL_Databricks-EDH-Support@agcocorp.com"
+        - "DL_databricks_edh_operations@agcocorp.com"

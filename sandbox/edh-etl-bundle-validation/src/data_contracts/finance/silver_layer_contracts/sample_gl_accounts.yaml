@@ -1,0 +1,36 @@
+# Synthetic sample contract (real field names and layout). Validation sandbox only.
+id:
+spark_function: '{}'
+domain: finance
+version: 1.0.0
+status: active
+pipeline_process_type : cdc_load
+physicalType: table
+pipeline_name : sample_finance_gl_accounts_silver
+created_by: EDH
+updated_by: EDH
+layer_details: bronze_to_silver
+task_name: NA
+dq_check: {}
+process_transform_column: {}
+processed_data_governance : {}
+cdcApplyChanges : {"primary_key": ["account_id","company_code"], "cdc_type":1 }
+
+target_server:
+  - server: databricks-silver
+    catalog: silver_layer_$env
+    schema: finance_hub
+    targetPhysicalName: sample_gl_accounts
+
+source_server:
+  - server: databricks-bronze
+    type: table
+    catalog: bronze_layer_$env
+    schema: sample_source
+    tablename: GL_ACCOUNTS
+    temp_table_name : SAMPLE_GL_ACCOUNTS
+
+sql_transformation:
+  - result_table: sample_gl_accounts
+    sql: |
+      SELECT account_id, company_code, account_name FROM SAMPLE_GL_ACCOUNTS

@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Field names and values taken from enterprise-data-hub-dbx-de contracts and pipeline code. Loaders read cdcApplyChanges['primary_key'] for these process types.",
+  "if": {
+    "required": [
+      "pipeline_process_type"
+    ],
+    "properties": {
+      "pipeline_process_type": {
+        "enum": [
+          "cdc_load",
+          "api_cdc_load",
+          "file_based_cdc_load"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "cdcApplyChanges"
+    ],
+    "properties": {
+      "cdcApplyChanges": {
+        "type": "object",
+        "required": [
+          "primary_key"
+        ],
+        "properties": {
+          "primary_key": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        }
+      }
+    }
+  }
+}
